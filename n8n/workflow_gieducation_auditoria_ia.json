@@ -1,0 +1,247 @@
+{
+  "name": "GIEducation - Orquestrador Pedagógico e Auditoria (MVP)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gieducation-eventos",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1b2c3d4-1111-4000-8000-000000000001",
+      "name": "Webhook - Receber Evento GIEducation",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "webhookId": "gieducation-eventos-prod"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst body = item.body || item;\nconst headers = item.headers || {};\n\nconst cleanId = (value, fallback, max) =>\n  String(value ?? fallback).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, max) || String(fallback);\n\nconst rawEventId = body.eventId ?? body.event_id ?? `evt_${Date.now()}`;\nconst eventId = cleanId(rawEventId, `evt_${Date.now()}`, 64);\nconst alunoId = cleanId(body.alunoId ?? body.aluno_id ?? 'anonimo', 'anonimo', 40);\nconst questaoId = cleanId(body.questaoId ?? body.questao_id ?? '', '', 32);\nconst alunoNome = String(body.alunoNome ?? body.aluno_nome ?? 'Estudante').trim().slice(0, 80);\nconst bncc = String(body.bncc ?? 'GERAL').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);\nconst status = String(body.status ?? '').toLowerCase().trim();\nconst enunciado = String(body.enunciado ?? 'Atividade sem enunciado informado').trim().slice(0, 600);\nconst respostaAluno = String(body.respostaAluno ?? body.resposta_aluno ?? '').trim().slice(0, 300);\nconst tentativaRaw = Number(body.tentativa ?? 1);\nconst tentativa = Number.isInteger(tentativaRaw) && tentativaRaw > 0 ? Math.min(tentativaRaw, 100) : 1;\nconst statusValidos = ['acerto', 'parcial', 'erro'];\nconst valido = Boolean(questaoId || String(body.enunciado ?? '').trim()) && statusValidos.includes(status);\n\nreturn [{ json: {\n  valido, eventId, alunoId, alunoNome, questaoId, bncc, status,\n  enunciado, respostaAluno, tentativa,\n  recebidoEm: new Date().toISOString(),\n  origem: String(headers['user-agent'] ?? 'gieducation-backend').slice(0, 120)\n}}];"
+      },
+      "id": "a1b2c3d4-2222-4000-8000-000000000002",
+      "name": "Code - Sanitizar e Validar Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-valido-1",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-3333-4000-8000-000000000003",
+      "name": "IF - Payload Valido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, erro: 'Payload inválido. Informe questaoId ou enunciado e status acerto, parcial ou erro.', eventId: $json.eventId } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "a1b2c3d4-4444-4000-8000-000000000004",
+      "name": "Respond 400 - Payload Invalido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        940,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-reforco-1",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "acerto",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-5555-4000-8000-000000000005",
+      "name": "IF - Precisa Intervencao? (Erro/Parcial)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        940,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst acao = d.status === 'parcial' ? 'REVISAO_GUIADA' : 'DIAGNOSTICO_E_DICA';\nconst promptPedagogico = `Aluno ${d.alunoNome} teve resultado '${d.status}' na questão ${d.questaoId} (BNCC: ${d.bncc}, tentativa ${d.tentativa}). Enunciado: ${d.enunciado}. Resposta: ${d.respostaAluno || 'em branco'}. Gere uma dica curta, acolhedora e adequada à idade, sem entregar o gabarito.`;\nreturn [{json:{...d, acao, prioridade:d.tentativa >= 2 ? 'ALTA':'NORMAL',\n  xpRecuperacao:d.status === 'parcial' ? 15:10, promptPedagogico,\n  trilhaSugerida:`Reforco_${d.bncc}`, processadoEm:new Date().toISOString()}}];"
+      },
+      "id": "a1b2c3d4-6666-4000-8000-000000000006",
+      "name": "Code - Montar Diagnostico e Trilha BNCC",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn [{json:{...d, acao:'CONSOLIDAR_XP_E_CONQUISTA', prioridade:'BAIXA',\n  xpGanho:d.tentativa === 1 ? 50:30, trilhaSugerida:`Avancar_${d.bncc}`,\n  processadoEm:new Date().toISOString()}}];"
+      },
+      "id": "a1b2c3d4-7777-4000-8000-000000000007",
+      "name": "Code - Consolidar Acerto e XP",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, eventId: $json.eventId, alunoId: $json.alunoId, bncc: $json.bncc, status: $json.status, acao: $json.acao, prioridade: $json.prioridade, trilhaSugerida: $json.trilhaSugerida, xpGanho: $json.xpGanho ?? null, xpRecuperacao: $json.xpRecuperacao ?? null, recebidoEm: $json.recebidoEm, processadoEm: $json.processadoEm, modo: 'orquestracao_demo_sem_chamada_ia_ou_persistencia' } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "a1b2c3d4-8888-4000-8000-000000000008",
+      "name": "Respond 200 - Retorno Estruturado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1460,
+        180
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook - Receber Evento GIEducation": {
+      "main": [
+        [
+          {
+            "node": "Code - Sanitizar e Validar Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Sanitizar e Validar Payload": {
+      "main": [
+        [
+          {
+            "node": "IF - Payload Valido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Payload Valido?": {
+      "main": [
+        [
+          {
+            "node": "IF - Precisa Intervencao? (Erro/Parcial)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 - Payload Invalido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Precisa Intervencao? (Erro/Parcial)": {
+      "main": [
+        [
+          {
+            "node": "Code - Montar Diagnostico e Trilha BNCC",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code - Consolidar Acerto e XP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Montar Diagnostico e Trilha BNCC": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 - Retorno Estruturado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Consolidar Acerto e XP": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 - Retorno Estruturado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

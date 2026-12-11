@@ -1,0 +1,11 @@
+{
+  "eventId": "evt-demo-2026-001",
+  "alunoId": "aluno_teste_01",
+  "alunoNome": "Estudante Teste",
+  "questaoId": "Q04",
+  "bncc": "ef05ma25",
+  "status": "parcial",
+  "tentativa": 2,
+  "enunciado": "Leia a tabela e identifique a quantidade total.",
+  "respostaAluno": "3 colunas"
+}

@@ -1,0 +1,11 @@
+{
+  "eventId": "evt-demo-2026-002",
+  "alunoId": "aluno_teste_02",
+  "alunoNome": "Estudante Teste",
+  "questaoId": "Q05",
+  "bncc": "EF05MA07",
+  "status": "acerto",
+  "tentativa": 1,
+  "enunciado": "Resolva a operação indicada.",
+  "respostaAluno": "42"
+}
